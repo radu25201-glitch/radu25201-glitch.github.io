@@ -12,7 +12,15 @@
   .panel { overflow-y: auto; padding: 14px; background: #fafafa; }
   #sidebar { width: 320px; min-width: 280px; border-right: 1px solid #ddd; }
   #typePanel { width: 260px; min-width: 220px; border-left: 1px solid #ddd; }
-  #map { flex: 1; height: 100vh; }
+  #sidebar.collapsed, #typePanel.collapsed { display: none; }
+  .collapseBtn {
+    position: absolute; top: 10px; z-index: 1000; margin: 0; padding: 6px 10px;
+    background: #fff; color: #333; border: 1px solid #ccc; font-size: 16px; line-height: 1;
+    box-shadow: 0 1px 4px rgba(0,0,0,.25);
+  }
+  #toggleLeft { left: 10px; }
+  #toggleRight { right: 10px; }
+  #map { flex: 1; height: 100vh; position: relative; }
   h1 { font-size: 18px; margin-bottom: 12px; }
   .card { background: #fff; border: 1px solid #ddd; border-radius: 8px; padding: 12px; margin-bottom: 12px; }
   label { display: block; font-size: 13px; font-weight: 600; margin: 8px 0 3px; }
@@ -37,16 +45,17 @@
   #photoPreview { max-width: 100%; max-height: 140px; margin-top: 8px; border-radius: 6px; display: none; }
 
   /* selector iconuri */
-  #iconGrid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; margin-top: 6px; }
-  #iconGrid .ic {
-    font-size: 19px; text-align: center; padding: 5px 0; border-radius: 6px;
-    cursor: pointer; border: 2px solid transparent; background: #f0f0f0;
-  }
-  #iconGrid .ic.sel { border-color: #2b6cb0; background: #dbeafe; }
-  #iconCats { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
-  #iconCats span { font-size: 12px; padding: 3px 8px; border-radius: 12px; background: #eee; cursor: pointer; }
-  #iconCats span.sel { background: #2b6cb0; color: #fff; }
+  #iconBtn { font-size: 20px; padding: 6px 14px; }
   #colorRow { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+
+  /* fereastra emoji picker */
+  #emojiModal {
+    display: none; position: fixed; inset: 0; background: rgba(0,0,0,.45);
+    z-index: 9999; align-items: center; justify-content: center;
+  }
+  #emojiModal.open { display: flex; }
+  #emojiBox { background: #fff; border-radius: 12px; padding: 14px; width: 420px; max-width: 94vw; }
+  #emojiBox emoji-picker { width: 100%; height: 380px; }
   #colorRow .c { width: 24px; height: 24px; border-radius: 50%; cursor: pointer; border: 2px solid transparent; }
   #colorRow .c.sel { border-color: #222; transform: scale(1.15); }
 
@@ -86,8 +95,10 @@
       <label>Link (opțional)</label>
       <input type="text" id="link" placeholder="https://...">
       <label>Icon</label>
-      <div id="iconCats"></div>
-      <div id="iconGrid"></div>
+      <div style="display:flex; align-items:center; gap:10px; margin-top:4px">
+        <button id="iconBtn" class="secondary">📍</button>
+        <span class="hint">Click pentru a alege din toate emoji-urile (cu căutare)</span>
+      </div>
       <label>Culoare pin</label>
       <div id="colorRow"></div>
       <label>Poză (opțional)</label>
@@ -116,6 +127,8 @@
   </div>
 
   <div id="map"></div>
+  <button id="toggleLeft" class="collapseBtn" title="Arată/ascunde meniul de adăugare">◀</button>
+  <button id="toggleRight" class="collapseBtn" title="Arată/ascunde lista de tipuri">▶</button>
 
   <div id="typePanel" class="panel">
     <h1>🏷️ Tipuri de iconuri</h1>
@@ -124,7 +137,15 @@
   </div>
 </div>
 
+<div id="emojiModal">
+  <div id="emojiBox">
+    <emoji-picker locale="ro"></emoji-picker>
+    <button id="emojiClose" class="secondary" style="width:100%">Închide</button>
+  </div>
+</div>
+
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/emoji-picker-element@1.25.0"></script>
 <script>
 // ===== CONFIGURARE: schimbă aici cu datele repo-ului tău =====
 const DEFAULT_REPO = 'utilizator/nume-repo';
@@ -133,19 +154,6 @@ const DATA_PATH = 'locations.json';
 const IMAGES_DIR = 'images';
 // =============================================================
 
-// ===== Catalog de iconuri (emoji), pe categorii =====
-const CATEGORIES = [
-  { id: 'general', name: 'General', icons: ['📍','⭐','❤️','🔥','💡','🔧','🛠️','🚧'] },
-  { id: 'case',    name: 'Case & clădiri', icons: ['🏠','🏢','🏭','🏰','⛪','🕌','🕍','🏛️'] },
-  { id: 'calatorii', name: 'Călătorii', icons: ['✈️','🚁','🚂','🚉','🚌','🚗','⛽','🛣️','⚓','🚢','⛴️','🛫'] },
-  { id: 'natura',  name: 'Natură', icons: ['🌳','🌲','🏞️','⛰️','🏔️','🌋','🏝️','🏖️','🌊','💧','🌸','🌻','🦌','🦅','🐟','🐾'] },
-  { id: 'mancare', name: 'Mâncare & băuturi', icons: ['🍽️','🍔','🍕','🍷','🍺','☕','🍰','🥐'] },
-  { id: 'cultura', name: 'Cultură & divertisment', icons: ['🎭','🎬','🎵','🎨','📚','🖼️','🎪','🎡'] },
-  { id: 'sanatate', name: 'Sănătate & urgențe', icons: ['🏥','⚕️','💊','🚑','🚒','🚓','☎️'] },
-  { id: 'sport',   name: 'Sport', icons: ['⚽','🏀','🎾','🏊','🚴','⛷️','🏌️','🧗'] },
-  { id: 'cumparaturi', name: 'Cumpărături & servicii', icons: ['🛒','🛍️','🏪','💳','🏧','📦','💈','🅿️'] },
-  { id: 'educatie', name: 'Educație', icons: ['🎓','🏫','✏️','🔬','🧪'] },
-];
 const COLORS = ['#e53e3e','#dd6b20','#d69e2e','#38a169','#319795','#3182ce','#6b46c1','#d53f8c','#4a5568'];
 
 const API = 'https://api.github.com';
@@ -233,35 +241,33 @@ function popupHtml(loc) {
 
 function locTypeKey(loc) { return (loc.icon || '📍') + '|' + (loc.color || COLORS[0]); }
 
-// ===== Selectorul de iconuri =====
-function buildIconPicker() {
-  const cats = document.getElementById('iconCats');
-  cats.innerHTML = '';
-  CATEGORIES.forEach(cat => {
-    const sp = document.createElement('span');
-    sp.textContent = cat.name;
-    if (cat.id === selectedCategory) sp.classList.add('sel');
-    sp.onclick = () => { selectedCategory = cat.id; buildIconPicker(); };
-    cats.appendChild(sp);
-  });
-  const grid = document.getElementById('iconGrid');
-  grid.innerHTML = '';
-  const cat = CATEGORIES.find(c => c.id === selectedCategory);
-  cat.icons.forEach(em => {
-    const d = document.createElement('div');
-    d.className = 'ic' + (em === selectedIcon ? ' sel' : '');
-    d.textContent = em;
-    d.title = em;
-    d.onclick = () => { selectedIcon = em; buildIconPicker(); updateClickMarker(); };
-    grid.appendChild(d);
-  });
+// ===== Selectorul de iconuri (toate emoji-urile, ca pe telefon) =====
+const emojiModal = document.getElementById('emojiModal');
+
+document.getElementById('iconBtn').onclick = () => emojiModal.classList.add('open');
+document.getElementById('emojiClose').onclick = () => emojiModal.classList.remove('open');
+emojiModal.addEventListener('click', e => { if (e.target === emojiModal) emojiModal.classList.remove('open'); });
+
+document.querySelector('emoji-picker').addEventListener('emoji-click', e => {
+  selectedIcon = e.detail.unicode;
+  document.getElementById('iconBtn').textContent = selectedIcon;
+  emojiModal.classList.remove('open');
+  updateClickMarker();
+});
+
+function updateSelectedIconButton() {
+  document.getElementById('iconBtn').textContent = selectedIcon;
+}
+
+// culorile pinului
+function buildColorRow() {
   const row = document.getElementById('colorRow');
   row.innerHTML = '';
   COLORS.forEach(c => {
     const d = document.createElement('div');
     d.className = 'c' + (c === selectedColor ? ' sel' : '');
     d.style.background = c;
-    d.onclick = () => { selectedColor = c; buildIconPicker(); updateClickMarker(); };
+    d.onclick = () => { selectedColor = c; buildColorRow(); updateClickMarker(); };
     row.appendChild(d);
   });
 }
@@ -458,7 +464,24 @@ async function deleteLocation(loc) {
   }
 }
 
-buildIconPicker();
+buildColorRow();
+updateSelectedIconButton();
+
+// restrângere/extindere panouri
+function wireToggle(btnId, panelId, hiddenArrow, shownArrow) {
+  const btn = document.getElementById(btnId);
+  const panel = document.getElementById(panelId);
+  btn.onclick = () => {
+    panel.classList.toggle('collapsed');
+    const hidden = panel.classList.contains('collapsed');
+    btn.textContent = hidden ? shownArrow : hiddenArrow;
+    btn.title = hidden ? 'Arată panoul' : 'Ascunde panoul';
+    setTimeout(() => map.invalidateSize(), 50);
+  };
+}
+wireToggle('toggleLeft', 'sidebar', '▶', '◀');
+wireToggle('toggleRight', 'typePanel', '◀', '▶');
+
 loadLocations();
 </script>
 </body>
