@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Harta locațiilor importante</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; font-family: system-ui, sans-serif; }
+  #app { display: flex; height: 100vh; }
+  #sidebar { width: 340px; min-width: 280px; overflow-y: auto; padding: 16px; background: #fafafa; border-right: 1px solid #ddd; }
+  #map { flex: 1; height: 100vh; }
+  h1 { font-size: 18px; margin-bottom: 12px; }
+  .card { background: #fff; border: 1px solid #ddd; border-radius: 8px; padding: 12px; margin-bottom: 12px; }
+  label { display: block; font-size: 13px; font-weight: 600; margin: 8px 0 3px; }
+  input[type=text], input[type=password], input[type=file], textarea {
+    width: 100%; padding: 7px; border: 1px solid #ccc; border-radius: 5px; font-size: 14px;
+  }
+  button {
+    background: #2b6cb0; color: #fff; border: none; border-radius: 5px;
+    padding: 8px 14px; font-size: 14px; cursor: pointer; margin-top: 10px;
+  }
+  button.secondary { background: #666; }
+  button.danger { background: #c53030; }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  .hint { font-size: 12px; color: #666; margin-top: 3px; }
+  #status { font-size: 13px; margin-top: 8px; min-height: 18px; }
+  #status.err { color: #c53030; }
+  #locList .loc { display: flex; align-items: center; gap: 8px; padding: 7px 4px; border-bottom: 1px solid #eee; cursor: pointer; font-size: 14px; }
+  #locList .loc:hover { background: #eef5ff; }
+  #locList .loc button { margin: 0; padding: 3px 8px; font-size: 12px; }
+  #photoPreview { max-width: 100%; max-height: 140px; margin-top: 8px; border-radius: 6px; display: none; }
+  .popup-img { max-width: 220px; max-height: 160px; border-radius: 6px; margin-top: 6px; display: block; }
+  .marker-dot {
+    width: 18px; height: 18px; border-radius: 50% 50% 50% 0; background: #e53e3e;
+    transform: rotate(-45deg); border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.4);
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="sidebar">
+    <h1>📍 Locații importante</h1>
+
+    <div class="card">
+      <b>Adaugă locație</b>
+      <label>Coordonate (lat, lng)</label>
+      <input type="text" id="coords" placeholder="ex. 59.536944, 30.650278">
+      <div class="hint">Lipește coordonatele sau dă click pe hartă.</div>
+      <label>Denumire</label>
+      <input type="text" id="name" placeholder="Numele locației">
+      <label>Link (opțional)</label>
+      <input type="text" id="link" placeholder="https://...">
+      <label>Poză (opțional)</label>
+      <input type="file" id="photo" accept="image/*">
+      <img id="photoPreview" alt="previzualizare">
+      <button id="saveBtn">💾 Salvează în GitHub</button>
+      <div id="status"></div>
+    </div>
+
+    <div class="card">
+      <b>Locații</b>
+      <div id="locList"></div>
+    </div>
+
+    <div class="card">
+      <b>⚙️ Setări GitHub</b>
+      <label>Owner / Repo</label>
+      <input type="text" id="ghRepo" placeholder="utilizator/nume-repo">
+      <label>Branch</label>
+      <input type="text" id="ghBranch" value="main">
+      <label>Token (PAT, se salvează doar local)</label>
+      <input type="password" id="ghToken" placeholder="github_pat_...">
+      <button id="saveSettings" class="secondary">Salvează setările</button>
+      <div class="hint">Creează un token <i>fine-grained</i> cu drept de scriere „Contents” pe repo. Tokenul rămâne în browserul tău.</div>
+    </div>
+  </div>
+  <div id="map"></div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+// ===== CONFIGURARE: schimbă aici cu datele repo-ului tău =====
+const DEFAULT_REPO = 'utilizator/nume-repo';
+const DEFAULT_BRANCH = 'main';
+const DATA_PATH = 'locations.json';
+const IMAGES_DIR = 'images';
+// =============================================================
+
+const API = 'https://api.github.com';
+let locations = [];
+let pendingPhotoBase64 = null;
+let clickMarker = null;
+let markersLayer = null;
+
+const settings = loadSettings();
+const map = L.map('map').setView([45.9432, 24.9668], 6);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  maxZoom: 19, attribution: '&copy; OpenStreetMap contributors'
+}).addTo(map);
+markersLayer = L.layerGroup().addTo(map);
+
+// pre-completare setări
+if (settings.repo) document.getElementById('ghRepo').value = settings.repo;
+if (settings.branch) document.getElementById('ghBranch').value = settings.branch;
+if (settings.token) document.getElementById('ghToken').value = settings.token;
+
+map.on('click', e => {
+  document.getElementById('coords').value = e.latlng.lat.toFixed(6) + ', ' + e.latlng.lng.toFixed(6);
+  setClickMarker(e.latlng);
+});
+
+function loadSettings() {
+  try {
+    return JSON.parse(localStorage.getItem('hartaSettings') || '{}');
+  } catch { return {}; }
+}
+
+function saveSettingsToStorage() {
+  const s = {
+    repo: document.getElementById('ghRepo').value.trim() || DEFAULT_REPO,
+    branch: document.getElementById('ghBranch').value.trim() || DEFAULT_BRANCH,
+    token: document.getElementById('ghToken').value.trim()
+  };
+  localStorage.setItem('hartaSettings', JSON.stringify(s));
+  return s;
+}
+
+function setStatus(msg, isErr) {
+  const el = document.getElementById('status');
+  el.textContent = msg;
+  el.className = isErr ? 'err' : '';
+}
+
+function parseCoords(text) {
+  const m = text.trim().match(/^(-?\d+(?:\.\d+)?)\s*[,; ]\s*(-?\d+(?:\.\d+)?)$/);
+  if (!m) return null;
+  const lat = parseFloat(m[1]), lng = parseFloat(m[2]);
+  if (Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+  return { lat, lng };
+}
+
+function setClickMarker(latlng) {
+  if (clickMarker) map.removeLayer(clickMarker);
+  clickMarker = L.marker(latlng).addTo(map);
+}
+
+function makeIcon() {
+  return L.divIcon({ className: '', html: '<div class="marker-dot"></div>', iconSize: [18, 18], iconAnchor: [9, 18] });
+}
+
+function popupHtml(loc) {
+  let h = '<b>' + escapeHtml(loc.name) + '</b>';
+  h += '<div style="font-size:12px;color:#555">' + loc.lat.toFixed(5) + ', ' + loc.lng.toFixed(5) + '</div>';
+  if (loc.link) h += '<a href="' + escapeHtml(loc.link) + '" target="_blank" rel="noopener">Deschide link ↗</a>';
+  if (loc.photo) h += '<a href="' + escapeHtml(loc.photo) + '" target="_blank"><img class="popup-img" src="' + escapeHtml(loc.photo) + '"></a>';
+  return h;
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function render() {
+  markersLayer.clearLayers();
+  const list = document.getElementById('locList');
+  list.innerHTML = '';
+  locations.forEach((loc, i) => {
+    L.marker([loc.lat, loc.lng], { icon: makeIcon() })
+      .addTo(markersLayer)
+      .bindPopup(popupHtml(loc));
+    const row = document.createElement('div');
+    row.className = 'loc';
+    row.innerHTML = '<span style="flex:1">' + escapeHtml(loc.name) + '</span>';
+    const del = document.createElement('button');
+    del.textContent = 'Șterge';
+    del.className = 'danger';
+    del.onclick = ev => { ev.stopPropagation(); deleteLocation(i); };
+    row.appendChild(del);
+    row.onclick = () => { map.setView([loc.lat, loc.lng], 14); L.popup().setLatLng([loc.lat, loc.lng]).setContent(popupHtml(loc)).openOn(map); };
+    list.appendChild(row);
+  });
+}
+
+async function loadLocations() {
+  try {
+    const res = await fetch(DATA_PATH + '?t=' + Date.now());
+    if (res.ok) {
+      locations = await res.json();
+      render();
+      if (locations.length) map.fitBounds(locations.map(l => [l.lat, l.lng]), { padding: [40, 40] });
+    }
+  } catch (e) { console.error(e); }
+}
+
+// ---- poza: redimensionare + comprimare în base64 ----
+document.getElementById('photo').addEventListener('change', e => {
+  const file = e.target.files[0];
+  if (!file) { pendingPhotoBase64 = null; document.getElementById('photoPreview').style.display = 'none'; return; }
+  const reader = new FileReader();
+  reader.onload = () => {
+    const img = new Image();
+    img.onload = () => {
+      const max = 1400;
+      let w = img.width, h = img.height;
+      if (w > max || h > max) { const k = max / Math.max(w, h); w = Math.round(w * k); h = Math.round(h * k); }
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      c.getContext('2d').drawImage(img, 0, 0, w, h);
+      const dataUrl = c.toDataURL('image/jpeg', 0.82);
+      pendingPhotoBase64 = dataUrl.split(',')[1];
+      const prev = document.getElementById('photoPreview');
+      prev.src = dataUrl;
+      prev.style.display = 'block';
+    };
+    img.src = reader.result;
+  };
+  reader.readAsDataURL(file);
+});
+
+function b64Utf8(str) {
+  return btoa(String.fromCharCode(...new TextEncoder().encode(str)));
+}
+
+async function ghPut(path, base64Content, sha, message, s) {
+  const body = { message, content: base64Content, branch: s.branch };
+  if (sha) body.sha = sha;
+  const res = await fetch(API + '/repos/' + s.repo + '/contents/' + path, {
+    method: 'PUT',
+    headers: { 'Authorization': 'Bearer ' + s.token, 'Accept': 'application/vnd.github+json' },
+    body: JSON.stringify(body)
+  });
+  if (!res.ok) throw new Error('GitHub API ' + res.status + ': ' + (await res.text()).slice(0, 300));
+  return res.json();
+}
+
+async function ghGetSha(path, s) {
+  const res = await fetch(API + '/repos/' + s.repo + '/contents/' + path + '?ref=' + s.branch, {
+    headers: { 'Authorization': 'Bearer ' + s.token, 'Accept': 'application/vnd.github+json' }
+  });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error('Nu pot citi ' + path + ' (HTTP ' + res.status + ')');
+  return (await res.json()).sha;
+}
+
+document.getElementById('saveSettings').onclick = () => {
+  const s = saveSettingsToStorage();
+  setStatus('Setări salvate: ' + s.repo + ' @ ' + s.branch);
+};
+
+document.getElementById('saveBtn').onclick = async () => {
+  const s = saveSettingsToStorage();
+  if (!s.token || !s.repo || s.repo.includes('utilizator/')) {
+    setStatus('Completează mai întâi owner/repo și tokenul în Setări.', true);
+    return;
+  }
+  const coords = parseCoords(document.getElementById('coords').value);
+  const name = document.getElementById('name').value.trim();
+  if (!coords) { setStatus('Coordonate invalide. Format: 59.536944, 30.650278', true); return; }
+  if (!name) { setStatus('Scrie o denumire pentru locație.', true); return; }
+
+  const btn = document.getElementById('saveBtn');
+  btn.disabled = true;
+  try {
+    setStatus('Se salvează…');
+    const newLoc = { name, lat: coords.lat, lng: coords.lng };
+    const link = document.getElementById('link').value.trim();
+    if (link) newLoc.link = link;
+
+    if (pendingPhotoBase64) {
+      const id = 'loc_' + Date.now() + '.jpg';
+      setStatus('Se încarcă poza…');
+      await ghPut(IMAGES_DIR + '/' + id, pendingPhotoBase64, null, 'Adaugă poză: ' + name, s);
+      newLoc.photo = IMAGES_DIR + '/' + id;
+    }
+
+    setStatus('Se salvează locația…');
+    const sha = await ghGetSha(DATA_PATH, s);
+    await ghPut(DATA_PATH, b64Utf8(JSON.stringify(locations.concat([newLoc]), null, 2)), sha,
+      'Adaugă locație: ' + name, s);
+
+    locations.push(newLoc);
+    render();
+    document.getElementById('coords').value = '';
+    document.getElementById('name').value = '';
+    document.getElementById('link').value = '';
+    document.getElementById('photo').value = '';
+    document.getElementById('photoPreview').style.display = 'none';
+    pendingPhotoBase64 = null;
+    if (clickMarker) { map.removeLayer(clickMarker); clickMarker = null; }
+    map.setView([newLoc.lat, newLoc.lng], 14);
+    setStatus('✔ Salvat în GitHub! Pagina se actualizează în ~1 minut.');
+  } catch (e) {
+    setStatus('Eroare: ' + e.message, true);
+  } finally {
+    btn.disabled = false;
+  }
+};
+
+async function deleteLocation(i) {
+  if (!confirm('Ștergi locația „' + locations[i].name + '” din GitHub?')) return;
+  const s = saveSettingsToStorage();
+  if (!s.token) { setStatus('Lipsește tokenul.', true); return; }
+  try {
+    const sha = await ghGetSha(DATA_PATH, s);
+    const remaining = locations.filter((_, idx) => idx !== i);
+    await ghPut(DATA_PATH, b64Utf8(JSON.stringify(remaining, null, 2)), sha,
+      'Șterge locație: ' + locations[i].name, s);
+    locations = remaining;
+    render();
+    setStatus('✔ Locație ștearsă.');
+  } catch (e) {
+    setStatus('Eroare: ' + e.message, true);
+  }
+}
+
+loadLocations();
+</script>
+</body>
+</html>
