@@ -9,7 +9,9 @@
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { height: 100%; font-family: system-ui, sans-serif; }
   #app { display: flex; height: 100vh; }
-  #sidebar { width: 340px; min-width: 280px; overflow-y: auto; padding: 16px; background: #fafafa; border-right: 1px solid #ddd; }
+  .panel { overflow-y: auto; padding: 14px; background: #fafafa; }
+  #sidebar { width: 320px; min-width: 280px; border-right: 1px solid #ddd; }
+  #typePanel { width: 260px; min-width: 220px; border-left: 1px solid #ddd; }
   #map { flex: 1; height: 100vh; }
   h1 { font-size: 18px; margin-bottom: 12px; }
   .card { background: #fff; border: 1px solid #ddd; border-radius: 8px; padding: 12px; margin-bottom: 12px; }
@@ -17,6 +19,7 @@
   input[type=text], input[type=password], input[type=file], textarea {
     width: 100%; padding: 7px; border: 1px solid #ccc; border-radius: 5px; font-size: 14px;
   }
+  textarea { resize: vertical; min-height: 54px; font-family: inherit; }
   button {
     background: #2b6cb0; color: #fff; border: none; border-radius: 5px;
     padding: 8px 14px; font-size: 14px; cursor: pointer; margin-top: 10px;
@@ -27,20 +30,48 @@
   .hint { font-size: 12px; color: #666; margin-top: 3px; }
   #status { font-size: 13px; margin-top: 8px; min-height: 18px; }
   #status.err { color: #c53030; }
-  #locList .loc { display: flex; align-items: center; gap: 8px; padding: 7px 4px; border-bottom: 1px solid #eee; cursor: pointer; font-size: 14px; }
+  #locList .loc { display: flex; align-items: center; gap: 8px; padding: 6px 4px; border-bottom: 1px solid #eee; cursor: pointer; font-size: 14px; }
   #locList .loc:hover { background: #eef5ff; }
+  #locList .loc .ic { font-size: 18px; }
   #locList .loc button { margin: 0; padding: 3px 8px; font-size: 12px; }
   #photoPreview { max-width: 100%; max-height: 140px; margin-top: 8px; border-radius: 6px; display: none; }
-  .popup-img { max-width: 220px; max-height: 160px; border-radius: 6px; margin-top: 6px; display: block; }
-  .marker-dot {
-    width: 18px; height: 18px; border-radius: 50% 50% 50% 0; background: #e53e3e;
-    transform: rotate(-45deg); border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.4);
+
+  /* selector iconuri */
+  #iconGrid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; margin-top: 6px; }
+  #iconGrid .ic {
+    font-size: 19px; text-align: center; padding: 5px 0; border-radius: 6px;
+    cursor: pointer; border: 2px solid transparent; background: #f0f0f0;
   }
+  #iconGrid .ic.sel { border-color: #2b6cb0; background: #dbeafe; }
+  #iconCats { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+  #iconCats span { font-size: 12px; padding: 3px 8px; border-radius: 12px; background: #eee; cursor: pointer; }
+  #iconCats span.sel { background: #2b6cb0; color: #fff; }
+  #colorRow { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+  #colorRow .c { width: 24px; height: 24px; border-radius: 50%; cursor: pointer; border: 2px solid transparent; }
+  #colorRow .c.sel { border-color: #222; transform: scale(1.15); }
+
+  /* markere */
+  .pin {
+    width: 30px; height: 30px; border-radius: 50% 50% 50% 0;
+    transform: rotate(-45deg); border: 2px solid #fff;
+    box-shadow: 0 1px 5px rgba(0,0,0,.4); display: flex; align-items: center; justify-content: center;
+  }
+  .pin > span { transform: rotate(45deg); font-size: 15px; line-height: 1; }
+  .pin.dim { opacity: 0.25; }
+
+  /* panou tipuri (dreapta) */
+  .typeRow { display: flex; align-items: center; gap: 8px; padding: 6px; border-radius: 6px; cursor: pointer; font-size: 14px; }
+  .typeRow:hover { background: #eef5ff; }
+  .typeRow.sel { background: #dbeafe; }
+  .typeRow .pin { transform: rotate(-45deg) scale(.8); margin-right: 6px; }
+  .typeRow .cnt { margin-left: auto; background: #eee; border-radius: 10px; padding: 1px 8px; font-size: 12px; }
+  .popup-img { max-width: 220px; max-height: 160px; border-radius: 6px; margin-top: 6px; display: block; }
+  .popup-desc { font-size: 12px; margin-top: 4px; max-width: 220px; white-space: pre-wrap; }
 </style>
 </head>
 <body>
 <div id="app">
-  <div id="sidebar">
+  <div id="sidebar" class="panel">
     <h1>📍 Locații importante</h1>
 
     <div class="card">
@@ -48,10 +79,17 @@
       <label>Coordonate (lat, lng)</label>
       <input type="text" id="coords" placeholder="ex. 59.536944, 30.650278">
       <div class="hint">Lipește coordonatele sau dă click pe hartă.</div>
-      <label>Denumire</label>
+      <label>Titlu</label>
       <input type="text" id="name" placeholder="Numele locației">
+      <label>Descriere</label>
+      <textarea id="desc" placeholder="Câteva cuvinte despre locație"></textarea>
       <label>Link (opțional)</label>
       <input type="text" id="link" placeholder="https://...">
+      <label>Icon</label>
+      <div id="iconCats"></div>
+      <div id="iconGrid"></div>
+      <label>Culoare pin</label>
+      <div id="colorRow"></div>
       <label>Poză (opțional)</label>
       <input type="file" id="photo" accept="image/*">
       <img id="photoPreview" alt="previzualizare">
@@ -76,7 +114,14 @@
       <div class="hint">Creează un token <i>fine-grained</i> cu drept de scriere „Contents” pe repo. Tokenul rămâne în browserul tău.</div>
     </div>
   </div>
+
   <div id="map"></div>
+
+  <div id="typePanel" class="panel">
+    <h1>🏷️ Tipuri de iconuri</h1>
+    <div class="hint" style="margin-bottom:8px">Click pe un tip pentru a filtra harta. Click din nou pentru a reveni la toate.</div>
+    <div id="typeList"></div>
+  </div>
 </div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
@@ -88,11 +133,30 @@ const DATA_PATH = 'locations.json';
 const IMAGES_DIR = 'images';
 // =============================================================
 
+// ===== Catalog de iconuri (emoji), pe categorii =====
+const CATEGORIES = [
+  { id: 'general', name: 'General', icons: ['📍','⭐','❤️','🔥','💡','🔧','🛠️','🚧'] },
+  { id: 'case',    name: 'Case & clădiri', icons: ['🏠','🏢','🏭','🏰','⛪','🕌','🕍','🏛️'] },
+  { id: 'calatorii', name: 'Călătorii', icons: ['✈️','🚁','🚂','🚉','🚌','🚗','⛽','🛣️','⚓','🚢','⛴️','🛫'] },
+  { id: 'natura',  name: 'Natură', icons: ['🌳','🌲','🏞️','⛰️','🏔️','🌋','🏝️','🏖️','🌊','💧','🌸','🌻','🦌','🦅','🐟','🐾'] },
+  { id: 'mancare', name: 'Mâncare & băuturi', icons: ['🍽️','🍔','🍕','🍷','🍺','☕','🍰','🥐'] },
+  { id: 'cultura', name: 'Cultură & divertisment', icons: ['🎭','🎬','🎵','🎨','📚','🖼️','🎪','🎡'] },
+  { id: 'sanatate', name: 'Sănătate & urgențe', icons: ['🏥','⚕️','💊','🚑','🚒','🚓','☎️'] },
+  { id: 'sport',   name: 'Sport', icons: ['⚽','🏀','🎾','🏊','🚴','⛷️','🏌️','🧗'] },
+  { id: 'cumparaturi', name: 'Cumpărături & servicii', icons: ['🛒','🛍️','🏪','💳','🏧','📦','💈','🅿️'] },
+  { id: 'educatie', name: 'Educație', icons: ['🎓','🏫','✏️','🔬','🧪'] },
+];
+const COLORS = ['#e53e3e','#dd6b20','#d69e2e','#38a169','#319795','#3182ce','#6b46c1','#d53f8c','#4a5568'];
+
 const API = 'https://api.github.com';
 let locations = [];
 let pendingPhotoBase64 = null;
 let clickMarker = null;
 let markersLayer = null;
+let selectedIcon = '📍';
+let selectedColor = COLORS[0];
+let selectedCategory = 'general';
+let activeTypeFilter = null; // cheie "emoji|culoare"
 
 const settings = loadSettings();
 const map = L.map('map').setView([45.9432, 24.9668], 6);
@@ -146,41 +210,114 @@ function setClickMarker(latlng) {
   clickMarker = L.marker(latlng).addTo(map);
 }
 
-function makeIcon() {
-  return L.divIcon({ className: '', html: '<div class="marker-dot"></div>', iconSize: [18, 18], iconAnchor: [9, 18] });
-}
-
-function popupHtml(loc) {
-  let h = '<b>' + escapeHtml(loc.name) + '</b>';
-  h += '<div style="font-size:12px;color:#555">' + loc.lat.toFixed(5) + ', ' + loc.lng.toFixed(5) + '</div>';
-  if (loc.link) h += '<a href="' + escapeHtml(loc.link) + '" target="_blank" rel="noopener">Deschide link ↗</a>';
-  if (loc.photo) h += '<a href="' + escapeHtml(loc.photo) + '" target="_blank"><img class="popup-img" src="' + escapeHtml(loc.photo) + '"></a>';
-  return h;
+function makeIcon(emoji, color) {
+  return L.divIcon({
+    className: '',
+    html: '<div class="pin" style="background:' + (color || COLORS[0]) + '"><span>' + (emoji || '📍') + '</span></div>',
+    iconSize: [30, 30], iconAnchor: [15, 28], popupAnchor: [0, -26]
+  });
 }
 
 function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
 
+function popupHtml(loc) {
+  let h = '<b>' + (loc.icon ? loc.icon + ' ' : '') + escapeHtml(loc.name) + '</b>';
+  h += '<div style="font-size:12px;color:#555">' + loc.lat.toFixed(5) + ', ' + loc.lng.toFixed(5) + '</div>';
+  if (loc.desc) h += '<div class="popup-desc">' + escapeHtml(loc.desc) + '</div>';
+  if (loc.link) h += '<a href="' + escapeHtml(loc.link) + '" target="_blank" rel="noopener">Deschide link ↗</a>';
+  if (loc.photo) h += '<a href="' + escapeHtml(loc.photo) + '" target="_blank"><img class="popup-img" src="' + escapeHtml(loc.photo) + '"></a>';
+  return h;
+}
+
+function locTypeKey(loc) { return (loc.icon || '📍') + '|' + (loc.color || COLORS[0]); }
+
+// ===== Selectorul de iconuri =====
+function buildIconPicker() {
+  const cats = document.getElementById('iconCats');
+  cats.innerHTML = '';
+  CATEGORIES.forEach(cat => {
+    const sp = document.createElement('span');
+    sp.textContent = cat.name;
+    if (cat.id === selectedCategory) sp.classList.add('sel');
+    sp.onclick = () => { selectedCategory = cat.id; buildIconPicker(); };
+    cats.appendChild(sp);
+  });
+  const grid = document.getElementById('iconGrid');
+  grid.innerHTML = '';
+  const cat = CATEGORIES.find(c => c.id === selectedCategory);
+  cat.icons.forEach(em => {
+    const d = document.createElement('div');
+    d.className = 'ic' + (em === selectedIcon ? ' sel' : '');
+    d.textContent = em;
+    d.title = em;
+    d.onclick = () => { selectedIcon = em; buildIconPicker(); updateClickMarker(); };
+    grid.appendChild(d);
+  });
+  const row = document.getElementById('colorRow');
+  row.innerHTML = '';
+  COLORS.forEach(c => {
+    const d = document.createElement('div');
+    d.className = 'c' + (c === selectedColor ? ' sel' : '');
+    d.style.background = c;
+    d.onclick = () => { selectedColor = c; buildIconPicker(); updateClickMarker(); };
+    row.appendChild(d);
+  });
+}
+
+function updateClickMarker() {
+  if (clickMarker) clickMarker.setIcon(makeIcon(selectedIcon, selectedColor));
+}
+
+// ===== Panoul de tipuri (dreapta) =====
+function renderTypes() {
+  const counts = new Map();
+  locations.forEach(loc => {
+    const k = locTypeKey(loc);
+    if (!counts.has(k)) counts.set(k, { icon: loc.icon || '📍', color: loc.color || COLORS[0], n: 0 });
+    counts.get(k).n++;
+  });
+  const list = document.getElementById('typeList');
+  list.innerHTML = '';
+  if (!counts.size) { list.innerHTML = '<div class="hint">Încă nu ai salvat locații.</div>'; return; }
+  [...counts.entries()].sort((a, b) => b[1].n - a[1].n).forEach(([k, t]) => {
+    const row = document.createElement('div');
+    row.className = 'typeRow' + (activeTypeFilter === k ? ' sel' : '');
+    row.innerHTML = '<div class="pin" style="background:' + t.color + '"><span>' + t.icon + '</span></div>' +
+      '<span>' + t.icon + '</span><span class="cnt">' + t.n + '</span>';
+    row.onclick = () => {
+      activeTypeFilter = (activeTypeFilter === k) ? null : k;
+      renderTypes();
+      render();
+    };
+    list.appendChild(row);
+  });
+}
+
 function render() {
   markersLayer.clearLayers();
   const list = document.getElementById('locList');
   list.innerHTML = '';
-  locations.forEach((loc, i) => {
-    L.marker([loc.lat, loc.lng], { icon: makeIcon() })
+  const visible = locations.filter(loc => !activeTypeFilter || locTypeKey(loc) === activeTypeFilter);
+  visible.forEach(loc => {
+    L.marker([loc.lat, loc.lng], { icon: makeIcon(loc.icon, loc.color) })
       .addTo(markersLayer)
       .bindPopup(popupHtml(loc));
+  });
+  visible.forEach(loc => {
     const row = document.createElement('div');
     row.className = 'loc';
-    row.innerHTML = '<span style="flex:1">' + escapeHtml(loc.name) + '</span>';
+    row.innerHTML = '<span class="ic">' + (loc.icon || '📍') + '</span><span style="flex:1">' + escapeHtml(loc.name) + '</span>';
     const del = document.createElement('button');
     del.textContent = 'Șterge';
     del.className = 'danger';
-    del.onclick = ev => { ev.stopPropagation(); deleteLocation(i); };
+    del.onclick = ev => { ev.stopPropagation(); deleteLocation(loc); };
     row.appendChild(del);
     row.onclick = () => { map.setView([loc.lat, loc.lng], 14); L.popup().setLatLng([loc.lat, loc.lng]).setContent(popupHtml(loc)).openOn(map); };
     list.appendChild(row);
   });
+  renderTypes();
 }
 
 async function loadLocations() {
@@ -258,13 +395,18 @@ document.getElementById('saveBtn').onclick = async () => {
   const coords = parseCoords(document.getElementById('coords').value);
   const name = document.getElementById('name').value.trim();
   if (!coords) { setStatus('Coordonate invalide. Format: 59.536944, 30.650278', true); return; }
-  if (!name) { setStatus('Scrie o denumire pentru locație.', true); return; }
+  if (!name) { setStatus('Scrie un titlu pentru locație.', true); return; }
 
   const btn = document.getElementById('saveBtn');
   btn.disabled = true;
   try {
     setStatus('Se salvează…');
-    const newLoc = { name, lat: coords.lat, lng: coords.lng };
+    const newLoc = {
+      name, lat: coords.lat, lng: coords.lng,
+      icon: selectedIcon, color: selectedColor
+    };
+    const desc = document.getElementById('desc').value.trim();
+    if (desc) newLoc.desc = desc;
     const link = document.getElementById('link').value.trim();
     if (link) newLoc.link = link;
 
@@ -284,6 +426,7 @@ document.getElementById('saveBtn').onclick = async () => {
     render();
     document.getElementById('coords').value = '';
     document.getElementById('name').value = '';
+    document.getElementById('desc').value = '';
     document.getElementById('link').value = '';
     document.getElementById('photo').value = '';
     document.getElementById('photoPreview').style.display = 'none';
@@ -298,15 +441,15 @@ document.getElementById('saveBtn').onclick = async () => {
   }
 };
 
-async function deleteLocation(i) {
-  if (!confirm('Ștergi locația „' + locations[i].name + '” din GitHub?')) return;
+async function deleteLocation(loc) {
+  if (!confirm('Ștergi locația „' + loc.name + '” din GitHub?')) return;
   const s = saveSettingsToStorage();
   if (!s.token) { setStatus('Lipsește tokenul.', true); return; }
   try {
     const sha = await ghGetSha(DATA_PATH, s);
-    const remaining = locations.filter((_, idx) => idx !== i);
+    const remaining = locations.filter(l => l !== loc);
     await ghPut(DATA_PATH, b64Utf8(JSON.stringify(remaining, null, 2)), sha,
-      'Șterge locație: ' + locations[i].name, s);
+      'Șterge locație: ' + loc.name, s);
     locations = remaining;
     render();
     setStatus('✔ Locație ștearsă.');
@@ -315,6 +458,7 @@ async function deleteLocation(i) {
   }
 }
 
+buildIconPicker();
 loadLocations();
 </script>
 </body>
