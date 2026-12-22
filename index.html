@@ -105,6 +105,7 @@
       <input type="file" id="photo" accept="image/*">
       <img id="photoPreview" alt="previzualizare">
       <button id="saveBtn">💾 Salvează în GitHub</button>
+      <button id="cancelEditBtn" class="secondary" style="display:none">Anulează editarea</button>
       <div id="status"></div>
     </div>
 
@@ -165,6 +166,8 @@ let selectedIcon = '📍';
 let selectedColor = COLORS[0];
 let selectedCategory = 'general';
 let activeTypeFilter = null; // cheie "emoji|culoare"
+let editingLoc = null;       // locația aflată în editare
+let photoDirty = false;      // utilizatorul a ales o poză nouă
 
 const settings = loadSettings();
 const map = L.map('map').setView([45.9432, 24.9668], 6);
@@ -315,6 +318,11 @@ function render() {
     const row = document.createElement('div');
     row.className = 'loc';
     row.innerHTML = '<span class="ic">' + (loc.icon || '📍') + '</span><span style="flex:1">' + escapeHtml(loc.name) + '</span>';
+    const edt = document.createElement('button');
+    edt.textContent = 'Editează';
+    edt.className = 'secondary';
+    edt.onclick = ev => { ev.stopPropagation(); startEdit(loc); };
+    row.appendChild(edt);
     const del = document.createElement('button');
     del.textContent = 'Șterge';
     del.className = 'danger';
@@ -340,7 +348,8 @@ async function loadLocations() {
 // ---- poza: redimensionare + comprimare în base64 ----
 document.getElementById('photo').addEventListener('change', e => {
   const file = e.target.files[0];
-  if (!file) { pendingPhotoBase64 = null; document.getElementById('photoPreview').style.display = 'none'; return; }
+  if (!file) { pendingPhotoBase64 = null; photoDirty = false; document.getElementById('photoPreview').style.display = 'none'; return; }
+  photoDirty = true;
   const reader = new FileReader();
   reader.onload = () => {
     const img = new Image();
@@ -407,45 +416,90 @@ document.getElementById('saveBtn').onclick = async () => {
   btn.disabled = true;
   try {
     setStatus('Se salvează…');
-    const newLoc = {
-      name, lat: coords.lat, lng: coords.lng,
-      icon: selectedIcon, color: selectedColor
-    };
+    const isEdit = !!editingLoc;
+    // actualizare directă a obiectului existent sau creare unul nou
+    const target = isEdit ? editingLoc : { name, lat: coords.lat, lng: coords.lng, icon: selectedIcon, color: selectedColor };
+    target.name = name;
+    target.lat = coords.lat;
+    target.lng = coords.lng;
+    target.icon = selectedIcon;
+    target.color = selectedColor;
     const desc = document.getElementById('desc').value.trim();
-    if (desc) newLoc.desc = desc;
+    if (desc) target.desc = desc; else delete target.desc;
     const link = document.getElementById('link').value.trim();
-    if (link) newLoc.link = link;
+    if (link) target.link = link; else delete target.link;
 
-    if (pendingPhotoBase64) {
+    if (photoDirty && pendingPhotoBase64) {
       const id = 'loc_' + Date.now() + '.jpg';
       setStatus('Se încarcă poza…');
-      await ghPut(IMAGES_DIR + '/' + id, pendingPhotoBase64, null, 'Adaugă poză: ' + name, s);
-      newLoc.photo = IMAGES_DIR + '/' + id;
+      await ghPut(IMAGES_DIR + '/' + id, pendingPhotoBase64, null, (isEdit ? 'Înlocuiește' : 'Adaugă') + ' poză: ' + name, s);
+      target.photo = IMAGES_DIR + '/' + id;
+    } else if (photoDirty && !pendingPhotoBase64 && isEdit) {
+      delete target.photo; // utilizatorul a șters poza aleasă
     }
 
     setStatus('Se salvează locația…');
     const sha = await ghGetSha(DATA_PATH, s);
-    await ghPut(DATA_PATH, b64Utf8(JSON.stringify(locations.concat([newLoc]), null, 2)), sha,
-      'Adaugă locație: ' + name, s);
+    const newList = isEdit ? locations : locations.concat([target]);
+    await ghPut(DATA_PATH, b64Utf8(JSON.stringify(newList, null, 2)), sha,
+      (isEdit ? 'Editează' : 'Adaugă') + ' locație: ' + name, s);
 
-    locations.push(newLoc);
+    if (!isEdit) locations.push(target);
     render();
-    document.getElementById('coords').value = '';
-    document.getElementById('name').value = '';
-    document.getElementById('desc').value = '';
-    document.getElementById('link').value = '';
-    document.getElementById('photo').value = '';
-    document.getElementById('photoPreview').style.display = 'none';
-    pendingPhotoBase64 = null;
-    if (clickMarker) { map.removeLayer(clickMarker); clickMarker = null; }
-    map.setView([newLoc.lat, newLoc.lng], 14);
-    setStatus('✔ Salvat în GitHub! Pagina se actualizează în ~1 minut.');
+    resetForm();
+    map.setView([target.lat, target.lng], 14);
+    setStatus('✔ ' + (isEdit ? 'Modificări salvate' : 'Salvat în GitHub') + '! Pagina se actualizează în ~1 minut.');
   } catch (e) {
     setStatus('Eroare: ' + e.message, true);
   } finally {
     btn.disabled = false;
   }
 };
+
+// ===== Editarea unei locații existente =====
+function startEdit(loc) {
+  editingLoc = loc;
+  photoDirty = false;
+  pendingPhotoBase64 = null;
+  document.getElementById('coords').value = loc.lat.toFixed(6) + ', ' + loc.lng.toFixed(6);
+  document.getElementById('name').value = loc.name;
+  document.getElementById('desc').value = loc.desc || '';
+  document.getElementById('link').value = loc.link || '';
+  selectedIcon = loc.icon || '📍';
+  selectedColor = loc.color || COLORS[0];
+  document.getElementById('iconBtn').textContent = selectedIcon;
+  buildColorRow();
+  const prev = document.getElementById('photoPreview');
+  if (loc.photo) {
+    prev.src = loc.photo;
+    prev.style.display = 'block';
+  } else {
+    prev.style.display = 'none';
+  }
+  document.getElementById('saveBtn').textContent = '💾 Salvează modificările';
+  document.getElementById('cancelEditBtn').style.display = '';
+  document.getElementById('sidebar').classList.remove('collapsed');
+  setStatus('Editezi „' + loc.name + '". Poza veche rămâne dacă nu alegi una nouă.');
+  map.setView([loc.lat, loc.lng], Math.max(map.getZoom(), 13));
+  document.querySelector('#sidebar .card').scrollIntoView({ behavior: 'smooth' });
+}
+
+function resetForm() {
+  editingLoc = null;
+  photoDirty = false;
+  pendingPhotoBase64 = null;
+  document.getElementById('coords').value = '';
+  document.getElementById('name').value = '';
+  document.getElementById('desc').value = '';
+  document.getElementById('link').value = '';
+  document.getElementById('photo').value = '';
+  document.getElementById('photoPreview').style.display = 'none';
+  document.getElementById('saveBtn').textContent = '💾 Salvează în GitHub';
+  document.getElementById('cancelEditBtn').style.display = 'none';
+  if (clickMarker) { map.removeLayer(clickMarker); clickMarker = null; }
+}
+
+document.getElementById('cancelEditBtn').onclick = () => { resetForm(); setStatus('Editare anulată.'); };
 
 async function deleteLocation(loc) {
   if (!confirm('Ștergi locația „' + loc.name + '” din GitHub?')) return;
