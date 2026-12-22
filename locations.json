@@ -1,9 +1,12 @@
 [
   {
-    "name": "Armata rusă a construit primul turn dintr-o rețea mai mare, pentru a depista dronele și rachetele de croazieră ucrainene. Sistemul denumită „Kholm” are radare de supraveghere fixe, care utilizează antene dipol pliate în benzile VHF/UHF și transmite informațiile direct către sistemele S-400 și alte sisteme rusești de apărare antiaeriană.  Acest turn specific este situat la coordonatele (59.536944, 30.650278), în apropierea satului izolat Kun’golovo, din regiunea Leningrad. Rolul său este de a sprijini apărarea orașului Sankt Petersburg, aflat la doar 40 km spre nord-vest, precum și a bazelor și porturilor care deservesc Flota Rusă din Marea Baltică.  În reportajul armatei ruse nu s-au văzut sisteme antiaeriene care să apere turnul la rândul lui de atacuri",
+    "name": "Kholm radar",
     "lat": 59.536944,
     "lng": 30.650278,
     "link": "https://web.facebook.com/share/v/1FFAHaZyyX/",
-    "photo": "images/loc_1797879163801.jpg"
+    "photo": "images/loc_1797879163801.jpg",
+    "icon": "📡",
+    "color": "#e53e3e",
+    "desc": "Armata rusă a construit primul turn dintr-o rețea mai mare, pentru a depista dronele și rachetele de croazieră ucrainene. Sistemul denumită „Kholm” are radare de supraveghere fixe, care utilizează antene dipol pliate în benzile VHF/UHF și transmite informațiile direct către sistemele S-400 și alte sisteme rusești de apărare antiaeriană.  Acest turn specific este situat la coordonatele (59.536944, 30.650278), în apropierea satului izolat Kun’golovo, din regiunea Leningrad. Rolul său este de a sprijini apărarea orașului Sankt Petersburg, aflat la doar 40 km spre nord-vest, precum și a bazelor și porturilor care deservesc Flota Rusă din Marea Baltică.  În reportajul armatei ruse nu s-au văzut sisteme antiaeriene care să apere turnul la rândul lui de atacuri"
   }
 ]
